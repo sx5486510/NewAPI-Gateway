@@ -164,6 +164,37 @@ GET /v1beta/models/xxx?key=ag-xxxxxxxx
 | `TokenCooldownBaseSeconds` | `600` | 令牌级冷却基数（秒） |
 | `TokenCooldownMaxSeconds` | `7200` | 令牌级冷却上限（秒） |
 
+## 全量配置备份 API（Session，`RootAuth + NoTokenAuth`）
+
+导入接口额外要求 `SameOrigin`，防止跨站触发恢复。前端入口：设置 → 备份与恢复（仅 root 可见）。
+
+| Method | Path | 说明 |
+| --- | --- | --- |
+| GET | `/api/backup/export` | 导出全量配置（`data` 为备份 envelope） |
+| POST | `/api/backup/import` | 从备份 envelope 恢复全量配置 |
+
+导出文件结构：
+
+```json
+{
+  "format_version": 1,
+  "app_version": "v0.0.1",
+  "exported_at": 1762660000,
+  "sections": {
+    "users": [], "options": [], "providers": [], "provider_tokens": [],
+    "aggregated_tokens": [], "model_routes": [], "system_prompts": [], "model_pricings": []
+  },
+  "counts": { "users": 0 }
+}
+```
+
+- 覆盖 8 类配置表，包含 `options` 整表（不经过 `GetOptions` 的 `Token`/`Secret` 过滤）以及各表之间的 ID 绑定。
+- **敏感凭据以明文导出**：用户 Token/密码 hash、供应商 `access_token`/`api_key`、上游 `sk_key`/`refresh_token`、聚合令牌 `key`、设置中的各类 Secret。备份文件需按密钥资产保管。
+- 不包含 `usage_logs` / `llm_traces`，也不包含任何磁盘文件（`cpa/config.yaml`、CPA 认证文件、`cpa/gateway-instance-id`、`SESSION_SECRET`、TLS 私钥、`upload/`）。
+- 导入采用全量替换语义：在一个事务中清空上述 8 张表再按备份原样写回，**原 ID 全部保留**（`model_routes` 通过 `provider_id`/`provider_token_id`/`system_prompt_id` 引用其它表，重分配 ID 会丢失绑定）。任一步失败整体回滚。
+- 备份中若没有用户，或没有任何 `role=100` 的 root 用户，导入会被拒绝，避免恢复后无法登录。
+- 请求体上限 64 MiB；`format_version` 不匹配的文件会被拒绝。恢复完成后会重新加载 `common.OptionMap` 内存缓存。
+
 ## Provider 相关 API（Session，`AdminAuth + NoTokenAuth`）
 
 | Method | Path | 说明 |

@@ -59,6 +59,14 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/test-proxy", controller.TestProxy)
 		}
 
+		// === Full Configuration Backup / Restore (Root only) ===
+		backupRoute := apiRouter.Group("/backup")
+		backupRoute.Use(middleware.RootAuth(), middleware.NoTokenAuth())
+		{
+			backupRoute.GET("/export", controller.ExportBackup)
+			backupRoute.POST("/import", middleware.SameOrigin(), middleware.CriticalRateLimit(), controller.ImportBackup)
+		}
+
 		// === Embedded CPA Management (Root only) ===
 		cpaRoute := apiRouter.Group("/cpa")
 		cpaRoute.Use(middleware.RootAuth(), middleware.NoTokenAuth())

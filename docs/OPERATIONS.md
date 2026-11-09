@@ -93,6 +93,18 @@ cp gateway-aggregator.db.bak.<timestamp> gateway-aggregator.db
 
 按各自标准工具进行逻辑备份（`mysqldump` / `pg_dump`）。
 
+### 全量配置导出 / 恢复（Web 界面）
+
+设置 → 备份与恢复（仅 root 可见）提供跨数据库驱动的逻辑备份，与上面的整库备份互补：
+
+- 导出用户、系统设置、供应商、上游令牌、聚合令牌、模型路由、系统提示词、模型定价共 8 类配置，生成单个带版本号的 JSON 文件。
+- 恢复会**全量替换**这 8 类配置（备份之后新增的数据会丢失），在单个事务内完成，失败整体回滚；原 ID 保留，路由与提示词的绑定不会散。
+- **备份文件含明文凭据**，请离线加密保管，不要放进仓库或公开存储。
+- 不包含调用日志、LLM Trace、CPA 磁盘配置与认证文件、`SESSION_SECRET`、TLS 私钥、上传文件。这些资产需要单独备份：CPA 相关文件在 `cpa/` 与 `auth-dir` 目录，会话密钥在部署侧 `.session_secret`（`deploy-on-centos.sh` 生成），TLS 私钥为 `server.key`。
+- 恢复成功后建议刷新页面；若备份中的 root 密码与当前不同，需要重新登录。涉及 CPA 配置时还需重启 CPA 服务。
+
+接口细节见 [API_REFERENCE.md](./API_REFERENCE.md)。
+
 ## 安全建议
 
 1. 首次登录后立即修改 `root` 密码。

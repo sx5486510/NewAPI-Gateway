@@ -4,6 +4,7 @@ import { isRoot } from '../../helpers';
 import OtherSetting from '../../components/OtherSetting';
 import PersonalSetting from '../../components/PersonalSetting';
 import CPASetting from '../../components/CPASetting';
+import BackupSetting from '../../components/BackupSetting';
 import Tabs from '../../components/ui/Tabs';
 
 const Setting = () => {
@@ -26,6 +27,10 @@ const Setting = () => {
     tabs.push({
       label: 'CPA 配置',
       content: <CPASetting />
+    });
+    tabs.push({
+      label: '备份与恢复',
+      content: <BackupSetting />
     });
   }
 
