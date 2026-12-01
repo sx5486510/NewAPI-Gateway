@@ -190,6 +190,67 @@ func TestProxyBoundRouteStripsClientIdentityBlocksWithoutGlobalSwitch(t *testing
 	}
 }
 
+func TestProxyRedactsOutboundRequestAndTraceButPreservesResponse(t *testing.T) {
+	setupRouteSystemPromptProxyTest(t)
+	previousOptionMap := make(map[string]string)
+	common.OptionMapRWMutex.Lock()
+	for key, value := range common.OptionMap {
+		previousOptionMap[key] = value
+	}
+	common.OptionMap = map[string]string{
+		"LLMRequestRedactionEnabled": "true",
+		"LLMRedactionWords":          "custom-marker\npreset-secret",
+	}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptionMap
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	prompt := model.SystemPrompt{Name: "credential test", ModelName: "gpt-4", Content: "preset-secret"}
+	if err := model.DB.Create(&prompt).Error; err != nil {
+		t.Fatal(err)
+	}
+	responseBody := `{"message":"password=upstream-secret"}`
+	var upstreamBody []byte
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamBody, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(responseBody))
+	}))
+	defer upstream.Close()
+
+	c, responseRecorder := newRouteSystemPromptProxyContext(`{"model":"gpt-4","messages":[{"role":"user","content":"custom-marker password=plain-secret"}],"api_key":"sk-abcdefghijklmnopqrstuvwxyz123456"}`)
+	route := model.ModelRoute{Id: 4, ModelName: "gpt-4", SystemPromptId: &prompt.Id}
+	if err := ProxyToUpstream(c, route, &model.ProviderToken{Id: 104, SkKey: "upstream-key"}, &model.Provider{Id: 14, Name: "redaction-test", BaseURL: upstream.URL}); err != nil {
+		t.Fatalf("ProxyToUpstream: %v", err)
+	}
+	WaitForPendingLLMTraces()
+
+	if responseRecorder.Body.String() != responseBody {
+		t.Fatalf("client response changed: got %s want %s", responseRecorder.Body.String(), responseBody)
+	}
+	var trace model.LLMTrace
+	if err := model.DB.Where("provider_id = ?", 14).First(&trace).Error; err != nil {
+		t.Fatalf("find request trace: %v", err)
+	}
+	if trace.RequestBody != string(upstreamBody) {
+		t.Fatalf("trace request differs from upstream request: trace=%s upstream=%s", trace.RequestBody, upstreamBody)
+	}
+	for _, sensitive := range []string{"plain-secret", "custom-marker", "sk-abcdefghijklmnopqrstuvwxyz123456", "preset-secret"} {
+		if strings.Contains(string(upstreamBody), sensitive) || strings.Contains(trace.RequestBody, sensitive) {
+			t.Fatalf("request secret %q survived: upstream=%s trace=%s", sensitive, upstreamBody, trace.RequestBody)
+		}
+	}
+	if trace.ResponseBody != responseBody {
+		t.Fatalf("trace response changed: got %s want %s", trace.ResponseBody, responseBody)
+	}
+	if trace.RiskLevel != "critical" || !strings.Contains(trace.RiskTags, "api_key_leak") {
+		t.Fatalf("security audit did not inspect the in-memory original request: level=%s tags=%s", trace.RiskLevel, trace.RiskTags)
+	}
+}
+
 func assertSingleRoutePrompt(t *testing.T, body []byte, want, forbidden string) {
 	t.Helper()
 	if strings.Count(string(body), want) != 1 || strings.Contains(string(body), forbidden) {

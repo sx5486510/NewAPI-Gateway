@@ -67,6 +67,24 @@ func UpdateOption(c *gin.Context) {
 		return
 	}
 	switch option.Key {
+	case "LLMRequestRedactionEnabled":
+		normalized := strings.TrimSpace(strings.ToLower(option.Value))
+		if normalized != "true" && normalized != "false" {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": "LLM 请求脱敏开关必须是 true 或 false",
+			})
+			return
+		}
+		option.Value = normalized
+	case "LLMRedactionWords":
+		if message := validateLLMRedactionWordsOption(option.Value); message != "" {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": message,
+			})
+			return
+		}
 	case "GitHubOAuthEnabled":
 		if option.Value == "true" && common.GitHubClientId == "" {
 			c.JSON(http.StatusOK, gin.H{
@@ -193,6 +211,28 @@ func UpdateOption(c *gin.Context) {
 		"message": "",
 	})
 	return
+}
+
+func validateLLMRedactionWordsOption(value string) string {
+	if len(value) > 64*1024 {
+		return "自定义敏感词总长度不能超过 64 KiB"
+	}
+	terms := strings.Split(value, "\n")
+	count := 0
+	for _, term := range terms {
+		term = strings.TrimSpace(term)
+		if term == "" {
+			continue
+		}
+		count++
+		if len(term) > 256 {
+			return "每个自定义敏感词不能超过 256 字节"
+		}
+	}
+	if count > 500 {
+		return "自定义敏感词不能超过 500 条"
+	}
+	return ""
 }
 
 // validateModelBlocklistOption validates the RouteModelBlocklist option value.

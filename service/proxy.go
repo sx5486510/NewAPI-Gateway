@@ -192,21 +192,28 @@ func ProxyToUpstream(c *gin.Context, route model.ModelRoute, token *model.Provid
 		// Opt-in only: keep the default path byte-for-byte transparent.
 		bodyBytes = normalizeReasoningContent(bodyBytes)
 	}
+	originalRequestBody := bodyBytes
+	bodyBytes = redactConfiguredLLMRequestBody(bodyBytes)
+	var auditRequestBody []byte
+	if !bytes.Equal(originalRequestBody, bodyBytes) {
+		auditRequestBody = originalRequestBody
+	}
 	requestedStream := extractRequestedStream(bodyBytes)
 
 	// Create the log/audit rows right away so an in-flight request is visible
 	// before the upstream answers. Everything missing is patched later.
 	recorder := newRequestRecorder(requestRecorderInput{
-		AggToken:        aggToken,
-		Provider:        provider,
-		Token:           token,
-		Context:         c,
-		RequestId:       requestId,
-		ModelName:       resolvedModel,
-		Method:          c.Request.Method,
-		Path:            c.Request.URL.Path,
-		RequestedStream: requestedStream,
-		RequestBody:     bodyBytes,
+		AggToken:         aggToken,
+		Provider:         provider,
+		Token:            token,
+		Context:          c,
+		RequestId:        requestId,
+		ModelName:        resolvedModel,
+		Method:           c.Request.Method,
+		Path:             c.Request.URL.Path,
+		RequestedStream:  requestedStream,
+		RequestBody:      bodyBytes,
+		AuditRequestBody: auditRequestBody,
 	})
 	defer recorder.EnsureFinished()
 

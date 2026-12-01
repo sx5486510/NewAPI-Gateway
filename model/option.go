@@ -33,6 +33,8 @@ func InitOptionMap() {
 	common.OptionMap["TurnstileCheckEnabled"] = strconv.FormatBool(common.TurnstileCheckEnabled)
 	common.OptionMap["RegisterEnabled"] = strconv.FormatBool(common.RegisterEnabled)
 	common.OptionMap["LLMTraceEnabled"] = strconv.FormatBool(common.LLMTraceEnabled)
+	common.OptionMap["LLMRequestRedactionEnabled"] = "false"
+	common.OptionMap["LLMRedactionWords"] = ""
 	common.OptionMap["StripSystemReminderEnabled"] = strconv.FormatBool(common.StripSystemReminderEnabled)
 	common.OptionMap["SMTPServer"] = ""
 	common.OptionMap["SMTPPort"] = strconv.Itoa(common.SMTPPort)

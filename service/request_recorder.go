@@ -42,17 +42,18 @@ type requestRecorder struct {
 	usageLogID int64
 	traceID    int64
 
-	aggToken        *model.AggregatedToken
-	provider        *model.Provider
-	token           *model.ProviderToken
-	requestID       string
-	modelName       string
-	method          string
-	path            string
-	requestedStream bool
-	clientIP        string
-	userAgent       string
-	requestBody     string
+	aggToken         *model.AggregatedToken
+	provider         *model.Provider
+	token            *model.ProviderToken
+	requestID        string
+	modelName        string
+	method           string
+	path             string
+	requestedStream  bool
+	clientIP         string
+	userAgent        string
+	requestBody      string
+	auditRequestBody []byte
 
 	startTime        time.Time
 	lastProgressAt   time.Time
@@ -60,16 +61,17 @@ type requestRecorder struct {
 }
 
 type requestRecorderInput struct {
-	AggToken        *model.AggregatedToken
-	Provider        *model.Provider
-	Token           *model.ProviderToken
-	Context         *gin.Context
-	RequestId       string
-	ModelName       string
-	Method          string
-	Path            string
-	RequestedStream bool
-	RequestBody     []byte
+	AggToken         *model.AggregatedToken
+	Provider         *model.Provider
+	Token            *model.ProviderToken
+	Context          *gin.Context
+	RequestId        string
+	ModelName        string
+	Method           string
+	Path             string
+	RequestedStream  bool
+	RequestBody      []byte
+	AuditRequestBody []byte
 }
 
 // newRequestRecorder creates the in-flight rows for a request.
@@ -104,6 +106,9 @@ func newRequestRecorder(input requestRecorderInput) *requestRecorder {
 			body = ""
 		}
 		recorder.requestBody = body
+	}
+	if len(input.AuditRequestBody) > 0 {
+		recorder.auditRequestBody = input.AuditRequestBody
 	}
 	if input.Context != nil {
 		recorder.clientIP = input.Context.ClientIP()
@@ -347,7 +352,11 @@ func (r *requestRecorder) writeFinalTrace(input recordFinishInput, modelName str
 	}
 	responseBody := string(input.ResponseBody)
 
-	auditResult := AuditLLMContent(requestBody, responseBody)
+	auditRequestBody := string(r.auditRequestBody)
+	if auditRequestBody == "" {
+		auditRequestBody = requestBody
+	}
+	auditResult := AuditLLMContent(auditRequestBody, responseBody)
 	riskTagsJSON := "[]"
 	if len(auditResult.RiskTags) > 0 {
 		if jsonBytes, err := json.Marshal(auditResult.RiskTags); err == nil {

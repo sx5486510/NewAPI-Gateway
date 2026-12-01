@@ -34,6 +34,8 @@ const SystemSetting = () => {
     RoutingPriceGuardMaxUnitPrice: '75',
     CooldownEnabled: 'true',
     LLMTraceEnabled: 'false',
+    LLMRequestRedactionEnabled: 'false',
+    LLMRedactionWords: '',
     StripSystemReminderEnabled: 'false',
     RouteModelBlocklist: '',
   });
@@ -95,6 +97,7 @@ const SystemSetting = () => {
       case 'CooldownEnabled':
       case 'StripSystemReminderEnabled':
       case 'LLMTraceEnabled':
+      case 'LLMRequestRedactionEnabled':
       case 'ProxyEnabled':
         value = inputs[key] === 'true' ? 'false' : 'true';
         break;
@@ -109,10 +112,13 @@ const SystemSetting = () => {
     if (success) {
       setInputs((inputs) => ({ ...inputs, [key]: value }));
       setOriginInputs((inputs) => ({ ...inputs, [key]: value }));
+      setLoading(false);
+      return true;
     } else {
       showError(message);
     }
     setLoading(false);
+    return false;
   };
 
   const handleInputChange = async (e) => {
@@ -130,7 +136,8 @@ const SystemSetting = () => {
       name === 'RoutingBaseWeightFactor' ||
       name === 'RoutingValueScoreFactor' ||
       name === 'RoutingPriceGuardMaxUnitPrice' ||
-      name === 'RouteModelBlocklist'
+      name === 'RouteModelBlocklist' ||
+      name === 'LLMRedactionWords'
     ) {
       setInputs((inputs) => ({ ...inputs, [name]: value }));
     } else {
@@ -299,6 +306,16 @@ const SystemSetting = () => {
     showSuccess('模型屏蔽列表已保存，路由重建已在后台启动');
   };
 
+  const submitLLMRedactionWords = async () => {
+    const nextWords = String(inputs.LLMRedactionWords || '');
+    if (originInputs.LLMRedactionWords === nextWords) {
+      return;
+    }
+    if (await updateOption('LLMRedactionWords', nextWords)) {
+      showSuccess('自定义敏感词已保存');
+    }
+  };
+
   const Checkbox = ({ label, name, checked, onChange }) => (
     <div style={{ display: 'flex', alignItems: 'center', marginBottom: '0.75rem' }}>
       <input
@@ -378,6 +395,26 @@ const SystemSetting = () => {
           name='LLMTraceEnabled'
           onChange={handleCheckboxChange}
         />
+        <Checkbox
+          checked={inputs.LLMRequestRedactionEnabled === 'true'}
+          label='启用 LLM 出站请求脱敏'
+          name='LLMRequestRedactionEnabled'
+          onChange={handleCheckboxChange}
+        />
+        <div style={{ marginTop: '0.75rem' }}>
+          <Textarea
+            label='自定义敏感词（每行一个，命中请求正文中的字符串值时替换）'
+            placeholder={'例如：\nmy-private-password\ninternal-project-code'}
+            value={inputs.LLMRedactionWords || ''}
+            name='LLMRedactionWords'
+            rows={5}
+            onChange={handleInputChange}
+          />
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '-0.5rem', marginBottom: '0.75rem' }}>
+            自动识别常见密码字段、带标签凭据、API Token、私钥和数据库连接密码。仅处理发往上游的请求，响应保持原样。
+          </div>
+          <Button onClick={submitLLMRedactionWords} variant='secondary' disabled={loading}>保存自定义敏感词</Button>
+        </div>
 
         <div style={{ borderTop: '1px solid var(--border-color)', margin: '1.5rem 0' }}></div>
 

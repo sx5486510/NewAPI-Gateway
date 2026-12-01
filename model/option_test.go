@@ -24,9 +24,14 @@ func TestInitOptionMapIncludesCPAConfigYAML(t *testing.T) {
 	InitOptionMap()
 	common.OptionMapRWMutex.RLock()
 	value, ok := common.OptionMap["CPAConfigYAML"]
+	redactionEnabled := common.OptionMap["LLMRequestRedactionEnabled"]
+	redactionWords := common.OptionMap["LLMRedactionWords"]
 	common.OptionMapRWMutex.RUnlock()
 	if !ok || value != "" {
 		t.Fatalf("CPAConfigYAML default = %q, present=%v", value, ok)
+	}
+	if redactionEnabled != "false" || redactionWords != "" {
+		t.Fatalf("redaction defaults = enabled %q, words %q", redactionEnabled, redactionWords)
 	}
 }
 
