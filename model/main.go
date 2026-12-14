@@ -401,6 +401,10 @@ func InitDB() (err error) {
 		if err != nil {
 			return err
 		}
+		err = db.AutoMigrate(&ProviderModelStatus{})
+		if err != nil {
+			return err
+		}
 		err = db.AutoMigrate(&UsageLog{})
 		if err != nil {
 			return err

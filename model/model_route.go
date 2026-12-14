@@ -1277,27 +1277,54 @@ func GetDistinctModels() ([]string, error) {
 	return models, err
 }
 
+// GetAllRouteModels returns model names present in the management route table,
+// including models that are currently disabled.
+func GetAllRouteModels() ([]string, error) {
+	var models []string
+	err := DB.Model(&ModelRoute{}).Distinct("model_name").Order("model_name").Pluck("model_name", &models).Error
+	return models, err
+}
+
 func (r *ModelRoute) Update() error {
-	return DB.Model(r).Updates(r).Error
+	if err := ensureProviderModelStatusTable(DB); err != nil {
+		return err
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(r).Updates(r).Error; err != nil {
+			return err
+		}
+		return upsertProviderModelStatusWithDB(tx, r.ProviderId, r.ModelName, r.Enabled)
+	})
+	return err
 }
 
 func updateModelRouteFieldsWithDB(db *gorm.DB, id int, updates map[string]interface{}) error {
+	var route ModelRoute
+	if err := db.Select("id", "provider_id", "model_name").First(&route, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("模型路由不存在")
+		}
+		return err
+	}
 	result := db.Model(&ModelRoute{}).Where("id = ?", id).Updates(updates)
 	if result.Error != nil {
 		return result.Error
 	}
-	if result.RowsAffected > 0 {
+	if result.RowsAffected == 0 {
 		return nil
 	}
-
-	var count int64
-	if err := db.Model(&ModelRoute{}).Where("id = ?", id).Count(&count).Error; err != nil {
-		return err
-	}
-	if count == 0 {
-		return errors.New("模型路由不存在")
+	if enabled, ok := updates["enabled"].(bool); ok {
+		if err := upsertProviderModelStatusWithDB(db, route.ProviderId, route.ModelName, enabled); err != nil {
+			return err
+		}
+		if err := db.Model(&ModelRoute{}).
+			Where("provider_id = ? AND model_name = ?", route.ProviderId, route.ModelName).
+			Update("enabled", enabled).Error; err != nil {
+			return err
+		}
 	}
 	return nil
+
 }
 
 func validateModelRoutePromptBinding(db *gorm.DB, id int, updates map[string]interface{}) error {
@@ -1337,6 +1364,9 @@ func UpdateModelRouteFields(id int, updates map[string]interface{}) error {
 		return errors.New("没有可更新的字段")
 	}
 	normalizeModelRouteClientRestrictionUpdates(updates)
+	if err := ensureProviderModelStatusTable(DB); err != nil {
+		return err
+	}
 	return DB.Transaction(func(tx *gorm.DB) error {
 		if err := validateModelRoutePromptBinding(tx, id, updates); err != nil {
 			return err
@@ -1369,6 +1399,9 @@ func ResetModelRouteHealth(id int) (*ModelRoute, error) {
 func BatchUpdateModelRoutes(patches []ModelRoutePatch) error {
 	if len(patches) == 0 {
 		return errors.New("更新列表为空")
+	}
+	if err := ensureProviderModelStatusTable(DB); err != nil {
+		return err
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
 		normalized := make([]ModelRoutePatch, len(patches))
@@ -1702,7 +1735,13 @@ func getGroupRatio(groupName string, groupRatioMap map[string]float64) float64 {
 
 // RebuildRoutesForProvider rebuilds all model routes for a specific provider
 func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
+	if err := ensureProviderModelStatusTable(DB); err != nil {
+		return err
+	}
 	tx := DB.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
 
 	type routeInsert struct {
 		ModelName                 string `gorm:"column:model_name"`
@@ -1739,6 +1778,15 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 	}
 
 	generatedKeys := make(map[string]struct{}, len(routes))
+	var statuses []ProviderModelStatus
+	if err := tx.Where("provider_id = ?", providerId).Find(&statuses).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+	statusByModel := make(map[string]ProviderModelStatus, len(statuses))
+	for _, status := range statuses {
+		statusByModel[status.ModelName] = status
+	}
 	newRoutes := make([]ModelRoute, 0, len(routes))
 	generatedSeen := make(map[string]struct{}, len(routes))
 	for _, route := range routes {
@@ -1748,8 +1796,22 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 		}
 		generatedSeen[key] = struct{}{}
 		generatedKeys[key] = struct{}{}
+		status, exists := statusByModel[route.ModelName]
+		if !exists {
+			status = ProviderModelStatus{ProviderId: providerId, ModelName: route.ModelName, Enabled: false}
+			if previous, ok := existingMap[key]; ok {
+				status.Enabled = previous.Enabled
+			}
+			if err := tx.Create(&status).Error; err != nil {
+				tx.Rollback()
+				return err
+			}
+			statusByModel[route.ModelName] = status
+		}
+		route.Enabled = status.Enabled
 		if previous, ok := existingMap[key]; ok {
 			if err := tx.Model(&ModelRoute{}).Where("id = ?", previous.Id).Updates(map[string]interface{}{
+				"enabled":  route.Enabled,
 				"priority": route.Priority,
 				"weight":   route.Weight,
 			}).Error; err != nil {

@@ -26,7 +26,7 @@ func GetModelRoutes(c *gin.Context) {
 }
 
 func GetAllModels(c *gin.Context) {
-	models, err := model.GetDistinctModels()
+	models, err := model.GetAllRouteModels()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
