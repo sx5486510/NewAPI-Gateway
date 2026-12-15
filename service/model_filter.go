@@ -1,6 +1,7 @@
 package service
 
 import (
+	"sort"
 	"strings"
 )
 
@@ -79,6 +80,9 @@ func BuildModelAliasSources(mapping map[string]string) map[string][]string {
 			continue
 		}
 		sources[target] = append(sources[target], source)
+	}
+	for target := range sources {
+		sort.Strings(sources[target])
 	}
 	return sources
 }

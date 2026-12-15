@@ -161,8 +161,8 @@ func (p *Provider) UpdatePricingSupportedEndpoint(supportedEndpoint string) {
 	DB.Model(p).Update("pricing_supported_endpoint", supportedEndpoint)
 }
 
-func (p *Provider) UpdateModelAliasMapping(modelAliasMapping string) {
-	DB.Model(p).Update("model_alias_mapping", modelAliasMapping)
+func (p *Provider) UpdateModelAliasMapping(modelAliasMapping string) error {
+	return DB.Model(p).Update("model_alias_mapping", modelAliasMapping).Error
 }
 
 func (p *Provider) UpdateCheckinTime() {

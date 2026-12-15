@@ -76,6 +76,7 @@ func chunkStrings(values []string, chunkSize int) [][]string {
 type ModelRoute struct {
 	Id                        int    `json:"id"`
 	ModelName                 string `json:"model_name" gorm:"type:varchar(255);index;not null"`
+	UpstreamModelName         string `json:"upstream_model_name,omitempty" gorm:"type:varchar(255)"`
 	ProviderTokenId           int    `json:"provider_token_id" gorm:"index;not null"`
 	ProviderId                int    `json:"provider_id" gorm:"index;not null"`
 	Enabled                   bool   `json:"enabled" gorm:"default:true"`
@@ -619,6 +620,15 @@ func routeMatchesRequestedModel(routeModelName string, requestedModel string, re
 		}
 		mappedNormalized := common.NormalizeModelName(mappedModel)
 		if mappedNormalized != "" && routeNormalized != "" && mappedNormalized == routeNormalized {
+			return true
+		}
+	}
+	if gatewayModel, ok := lookup.ResolveGatewayName(requestedModel); ok {
+		if strings.EqualFold(routeName, gatewayModel) {
+			return true
+		}
+		gatewayNormalized := common.NormalizeModelName(gatewayModel)
+		if gatewayNormalized != "" && routeNormalized != "" && gatewayNormalized == routeNormalized {
 			return true
 		}
 	}
@@ -1745,6 +1755,7 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 
 	type routeInsert struct {
 		ModelName                 string `gorm:"column:model_name"`
+		UpstreamModelName         string `gorm:"column:upstream_model_name"`
 		ProviderTokenId           int    `gorm:"column:provider_token_id"`
 		ProviderId                int    `gorm:"column:provider_id"`
 		Enabled                   *bool  `gorm:"column:enabled"`
@@ -1790,6 +1801,9 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 	newRoutes := make([]ModelRoute, 0, len(routes))
 	generatedSeen := make(map[string]struct{}, len(routes))
 	for _, route := range routes {
+		if strings.TrimSpace(route.UpstreamModelName) == "" {
+			route.UpstreamModelName = route.ModelName
+		}
 		key := routeModelTokenKey(route.ModelName, route.ProviderTokenId)
 		if _, seen := generatedSeen[key]; seen {
 			continue
@@ -1811,9 +1825,10 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 		route.Enabled = status.Enabled
 		if previous, ok := existingMap[key]; ok {
 			if err := tx.Model(&ModelRoute{}).Where("id = ?", previous.Id).Updates(map[string]interface{}{
-				"enabled":  route.Enabled,
-				"priority": route.Priority,
-				"weight":   route.Weight,
+				"enabled":             route.Enabled,
+				"upstream_model_name": route.UpstreamModelName,
+				"priority":            route.Priority,
+				"weight":              route.Weight,
 			}).Error; err != nil {
 				tx.Rollback()
 				return err
@@ -1833,8 +1848,13 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 		batch := make([]routeInsert, 0, end-i)
 		for _, route := range newRoutes[i:end] {
 			enabled := route.Enabled
+			upstreamModelName := strings.TrimSpace(route.UpstreamModelName)
+			if upstreamModelName == "" {
+				upstreamModelName = route.ModelName
+			}
 			batch = append(batch, routeInsert{
 				ModelName:                 route.ModelName,
+				UpstreamModelName:         upstreamModelName,
 				ProviderTokenId:           route.ProviderTokenId,
 				ProviderId:                route.ProviderId,
 				Enabled:                   &enabled,

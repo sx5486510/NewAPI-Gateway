@@ -10,6 +10,7 @@ import (
 type ModelPricing struct {
 	Id                     int     `json:"id"`
 	ModelName              string  `json:"model_name" gorm:"type:varchar(255);index"`
+	UpstreamModelName      string  `json:"upstream_model_name,omitempty" gorm:"type:varchar(255)"`
 	ProviderId             int     `json:"provider_id" gorm:"index"`
 	QuotaType              int     `json:"quota_type"`
 	ModelRatio             float64 `json:"model_ratio"`
@@ -26,6 +27,8 @@ func upsertModelPricingWithDB(db *gorm.DB, p *ModelPricing) error {
 	if result.RowsAffected > 0 {
 		p.Id = existing.Id
 		return db.Model(&existing).Updates(map[string]interface{}{
+			"model_name":               p.ModelName,
+			"upstream_model_name":      p.UpstreamModelName,
 			"quota_type":               p.QuotaType,
 			"model_ratio":              p.ModelRatio,
 			"completion_ratio":         p.CompletionRatio,
@@ -64,6 +67,13 @@ func GetModelPricingByProviderAndModel(providerId int, modelName string) (*Model
 		return nil, err
 	}
 	return &pricing, nil
+}
+
+func UpdateModelPricingNames(id int, modelName string, upstreamModelName string) error {
+	return DB.Model(&ModelPricing{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"model_name":          modelName,
+		"upstream_model_name": upstreamModelName,
+	}).Error
 }
 
 func GetAllModelPricing() ([]*ModelPricing, error) {

@@ -108,6 +108,27 @@ func TestRouteSystemPromptNoBindingDoesNotParseMessages(t *testing.T) {
 	}
 }
 
+func TestPrepareRouteRequestBodyForwardsMappedUpstreamModelName(t *testing.T) {
+	original := []byte(`{"model":"deepseek-v4.1-flash-1017","messages":[]}`)
+	route := model.ModelRoute{
+		ModelName:         "deepseek-v4.1-flash-1017",
+		UpstreamModelName: "mistral-vibe/deepseek-v4-1-flash-1017",
+	}
+	got, err := prepareRouteRequestBody(http.MethodPost, "/v1/chat/completions", original, route)
+	if err != nil {
+		t.Fatalf("prepareRouteRequestBody: %v", err)
+	}
+	var request struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(got, &request); err != nil {
+		t.Fatalf("decode rewritten request: %v", err)
+	}
+	if request.Model != route.UpstreamModelName {
+		t.Fatalf("upstream model = %q, want %q", request.Model, route.UpstreamModelName)
+	}
+}
+
 func TestRouteSystemPromptOtherEndpointDoesNotResolveBinding(t *testing.T) {
 	model.DB = nil
 	missingID := 99

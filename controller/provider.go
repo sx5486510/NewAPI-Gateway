@@ -100,7 +100,21 @@ func UpdateProviderModelAliasMapping(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "模型映射 JSON 无效"})
 		return
 	}
-	provider.UpdateModelAliasMapping(payload)
+	if err := provider.UpdateModelAliasMapping(payload); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	pricing, err := model.GetModelPricingByProvider(id)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "映射已保存，读取渠道模型失败: " + err.Error()})
+		return
+	}
+	if len(pricing) > 0 {
+		if err := service.RebuildProviderRoutes(id); err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "映射已保存，路由重建失败: " + err.Error()})
+			return
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",

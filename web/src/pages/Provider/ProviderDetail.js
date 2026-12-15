@@ -661,10 +661,13 @@ const ProviderDetail = () => {
             <Card>
                 <div style={{ fontWeight: '600' }}>模型别名映射（当前供应商）</div>
                 <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: '0.35rem', lineHeight: 1.5 }}>
-                    用于把下游保留模型名映射到该供应商真实模型名。保存后，路由页会按保留模型名聚合展示，并在组内管理各路由权重。
+                    用于把该供应商返回的模型名映射为 Gateway 模型名。保存后会立即重建该渠道路由，路由表展示 Gateway 名称，请求仍按上游真实模型名转发。
                 </div>
                 <div style={{ marginTop: '0.75rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    JSON 格式（非常重要）：{`{"保留模型名":"上游真实模型名"}`}，例如 {`{"aaa":"bbbxxxcccddd"}`}
+                    JSON 格式：{`{"Gateway模型名":"上游真实模型名"}`}，例如 {`{"deepseek-v4.1-flash-1017":"mistral-vibe/deepseek-v4-1-flash-1017"}`}
+                </div>
+                <div style={{ marginTop: '0.4rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    同一个上游模型请只映射到一个 Gateway 模型名，避免路由名称不确定。
                 </div>
                 <textarea
                     rows={12}

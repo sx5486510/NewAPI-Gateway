@@ -71,10 +71,10 @@ func TestIsModelBlocked(t *testing.T) {
 
 func TestBuildModelAliasSources(t *testing.T) {
 	mapping := map[string]string{
-		"my-alias":  "DeepSeek-V4.1-Flash",
-		" other ":   " deepseek-v4.1-flash ",
-		"":          "orphan",
-		"orphan-2":  "",
+		"my-alias": "DeepSeek-V4.1-Flash",
+		" other ":  " deepseek-v4.1-flash ",
+		"":         "orphan",
+		"orphan-2": "",
 	}
 	got := BuildModelAliasSources(mapping)
 	want := map[string][]string{
@@ -170,6 +170,87 @@ func TestRebuildProviderRoutesSkipsBlocklistedAliasTargets(t *testing.T) {
 	}
 }
 
+func TestRebuildProviderRoutesUsesGatewayAliasForUpstreamModel(t *testing.T) {
+	setupRebuildBlocklistTestDB(t)
+
+	const upstreamModel = "mistral-vibe/deepseek-v4-1-flash-1017"
+	const gatewayModel = "deepseek-v4.1-flash-1017"
+	provider := &model.Provider{
+		Id:                8,
+		Name:              "mapped-provider",
+		Status:            1,
+		ModelAliasMapping: `{"deepseek-v4.1-flash-1017":"mistral-vibe/deepseek-v4-1-flash-1017"}`,
+	}
+	if err := model.DB.Create(provider).Error; err != nil {
+		t.Fatalf("create provider: %v", err)
+	}
+	if err := model.DB.Create(&model.ProviderToken{
+		ProviderId: provider.Id, UpstreamTokenId: 80, Name: "default", GroupName: "default", Status: 1,
+	}).Error; err != nil {
+		t.Fatalf("create provider token: %v", err)
+	}
+	if err := model.DB.Create(&model.ModelPricing{
+		ModelName: upstreamModel, ProviderId: provider.Id, EnableGroups: `["default"]`,
+	}).Error; err != nil {
+		t.Fatalf("create pricing: %v", err)
+	}
+
+	common.OptionMap["RouteModelBlocklist"] = "deepseek-v4-*"
+	if err := RebuildProviderRoutes(provider.Id); err != nil {
+		t.Fatalf("RebuildProviderRoutes(): %v", err)
+	}
+
+	var routes []model.ModelRoute
+	if err := model.DB.Where("provider_id = ?", provider.Id).Find(&routes).Error; err != nil {
+		t.Fatalf("load routes: %v", err)
+	}
+	if len(routes) != 1 {
+		t.Fatalf("route count = %d, want 1", len(routes))
+	}
+	if routes[0].ModelName != gatewayModel {
+		t.Fatalf("route model name = %q, want %q", routes[0].ModelName, gatewayModel)
+	}
+	if routes[0].UpstreamModelName != upstreamModel {
+		t.Fatalf("route upstream model name = %q, want %q", routes[0].UpstreamModelName, upstreamModel)
+	}
+	pricing, err := model.GetModelPricingByProvider(provider.Id)
+	if err != nil {
+		t.Fatalf("load pricing after mapping: %v", err)
+	}
+	if len(pricing) != 1 || pricing[0].ModelName != gatewayModel || pricing[0].UpstreamModelName != upstreamModel {
+		t.Fatalf("pricing after mapping = %#v, want Gateway name %q and upstream name %q", pricing, gatewayModel, upstreamModel)
+	}
+}
+
+func TestSyncKeyOnlyPricingStoresGatewayAndUpstreamModelNames(t *testing.T) {
+	setupRebuildBlocklistTestDB(t)
+
+	const upstreamModel = "mistral-vibe/deepseek-v4-1-flash-1017"
+	const gatewayModel = "deepseek-v4.1-flash-1017"
+	provider := &model.Provider{
+		Id:                9,
+		Name:              "mapped-key-only-provider",
+		ModelAliasMapping: `{"deepseek-v4.1-flash-1017":"mistral-vibe/deepseek-v4-1-flash-1017"}`,
+	}
+	if err := model.DB.Create(provider).Error; err != nil {
+		t.Fatalf("create provider: %v", err)
+	}
+	if err := syncKeyOnlyPricing(provider, []string{upstreamModel}); err != nil {
+		t.Fatalf("syncKeyOnlyPricing: %v", err)
+	}
+
+	pricing, err := model.GetModelPricingByProvider(provider.Id)
+	if err != nil {
+		t.Fatalf("load pricing: %v", err)
+	}
+	if len(pricing) != 1 {
+		t.Fatalf("pricing count = %d, want 1", len(pricing))
+	}
+	if pricing[0].ModelName != gatewayModel || pricing[0].UpstreamModelName != upstreamModel {
+		t.Fatalf("pricing model names = %q / %q, want %q / %q", pricing[0].ModelName, pricing[0].UpstreamModelName, gatewayModel, upstreamModel)
+	}
+}
+
 func setupRebuildBlocklistTestDB(t *testing.T) {
 	t.Helper()
 
@@ -197,12 +278,12 @@ func TestRebuildProviderRoutesSkipsBlocklistedModels(t *testing.T) {
 		t.Fatalf("create provider: %v", err)
 	}
 	token := &model.ProviderToken{
-		ProviderId:     provider.Id,
+		ProviderId:      provider.Id,
 		UpstreamTokenId: 7,
-		SkKey:          "sk-test",
-		Name:           "auto-sync-default",
-		GroupName:      "default",
-		Status:         1,
+		SkKey:           "sk-test",
+		Name:            "auto-sync-default",
+		GroupName:       "default",
+		Status:          1,
 	}
 	if err := model.DB.Create(token).Error; err != nil {
 		t.Fatalf("create token: %v", err)

@@ -31,7 +31,11 @@ func (e *RouteSystemPromptUnavailableError) Unwrap() error {
 }
 
 func prepareRouteRequestBody(method, path string, original []byte, route model.ModelRoute) ([]byte, error) {
-	body := rewriteRequestModel(original, route.ModelName)
+	targetModel := strings.TrimSpace(route.UpstreamModelName)
+	if targetModel == "" {
+		targetModel = route.ModelName
+	}
+	body := rewriteRequestModel(original, targetModel)
 	if route.SystemPromptId == nil || method != http.MethodPost || path != "/v1/chat/completions" {
 		return body, nil
 	}

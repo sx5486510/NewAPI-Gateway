@@ -235,9 +235,15 @@ func syncKeyOnlyPricing(provider *model.Provider, models []string) error {
 	enableGroupsJSON, _ := json.Marshal([]string{"default"})
 	supportedEndpointTypesJSON, _ := json.Marshal([]string{})
 	now := time.Now().Unix()
+	aliasMapping := model.ParseProviderAliasMapping(provider.ModelAliasMapping)
 	for _, modelName := range models {
+		gatewayModelName := modelName
+		if mappedName, ok := model.ResolveProviderGatewayModelName(aliasMapping, modelName); ok {
+			gatewayModelName = mappedName
+		}
 		mp := &model.ModelPricing{
-			ModelName:              modelName,
+			ModelName:              gatewayModelName,
+			UpstreamModelName:      modelName,
 			ProviderId:             provider.Id,
 			EnableGroups:           string(enableGroupsJSON),
 			SupportedEndpointTypes: string(supportedEndpointTypesJSON),
@@ -264,6 +270,7 @@ func syncPricing(client *UpstreamClient, provider *model.Provider) error {
 	}
 	pricingList := pricingPayload.Data
 	usableGroupSet := buildUsableGroupSet(pricingPayload.UsableGroup)
+	aliasMapping := model.ParseProviderAliasMapping(provider.ModelAliasMapping)
 
 	// 1. Collect upstream model names
 	upstreamModels := make(map[string]bool)
@@ -275,12 +282,26 @@ func syncPricing(client *UpstreamClient, provider *model.Provider) error {
 	existing, err := model.GetModelPricingByProvider(provider.Id)
 	if err == nil {
 		for _, existingPricing := range existing {
-			if !upstreamModels[existingPricing.ModelName] {
+			upstreamModelName := strings.TrimSpace(existingPricing.UpstreamModelName)
+			if upstreamModelName == "" {
+				upstreamModelName = existingPricing.ModelName
+			}
+			if !upstreamModels[upstreamModelName] {
 				common.SysLog(fmt.Sprintf(
 					"removing deprecated model %s for provider %s",
-					existingPricing.ModelName, provider.Name,
+					upstreamModelName, provider.Name,
 				))
 				model.DeleteModelPricing(existingPricing.Id)
+				continue
+			}
+			gatewayModelName := upstreamModelName
+			if mappedName, ok := model.ResolveProviderGatewayModelName(aliasMapping, upstreamModelName); ok {
+				gatewayModelName = mappedName
+			}
+			if gatewayModelName != existingPricing.ModelName {
+				if err := model.DeleteModelPricing(existingPricing.Id); err != nil {
+					common.SysLog(fmt.Sprintf("remove previous model name %s for provider %s failed: %v", existingPricing.ModelName, provider.Name, err))
+				}
 			}
 		}
 	}
@@ -288,11 +309,16 @@ func syncPricing(client *UpstreamClient, provider *model.Provider) error {
 	// 3. Always overwrite local pricing config from upstream, even for existing models.
 	now := time.Now().Unix()
 	for _, p := range pricingList {
+		gatewayModelName := p.ModelName
+		if mappedName, ok := model.ResolveProviderGatewayModelName(aliasMapping, p.ModelName); ok {
+			gatewayModelName = mappedName
+		}
 		filteredEnableGroups := filterPricingEnableGroups(p.EnableGroups, usableGroupSet)
 		enableGroupsJSON, _ := json.Marshal(filteredEnableGroups)
 		supportedEndpointTypesJSON, _ := json.Marshal(p.SupportedEndpointTypes)
 		mp := &model.ModelPricing{
-			ModelName:              p.ModelName,
+			ModelName:              gatewayModelName,
+			UpstreamModelName:      p.ModelName,
 			ProviderId:             provider.Id,
 			QuotaType:              p.QuotaType,
 			ModelRatio:             p.ModelRatio,
@@ -658,8 +684,10 @@ func RebuildProviderRoutes(providerId int) error {
 	// also blocks the original model it resolves to.
 	providerRow, _ := model.GetProviderById(providerId)
 	aliasSources := make(map[string][]string)
+	aliasMapping := make(map[string]string)
 	if providerRow != nil {
-		aliasSources = BuildModelAliasSources(model.ParseProviderAliasMapping(providerRow.ModelAliasMapping))
+		aliasMapping = model.ParseProviderAliasMapping(providerRow.ModelAliasMapping)
+		aliasSources = BuildModelAliasSources(aliasMapping)
 	}
 
 	tokens, err := model.GetEnabledProviderTokensByProviderId(providerId)
@@ -673,15 +701,34 @@ func RebuildProviderRoutes(providerId int) error {
 	}
 
 	// Build group → models mapping from pricing
-	groupModels := make(map[string][]string)
+	type providerModelName struct {
+		gateway  string
+		upstream string
+	}
+	groupModels := make(map[string][]providerModelName)
 	for _, p := range pricing {
+		upstreamName := strings.TrimSpace(p.UpstreamModelName)
+		if upstreamName == "" {
+			upstreamName = p.ModelName
+		}
+		gatewayName := p.ModelName
+		if mappedName, ok := model.ResolveProviderGatewayModelName(aliasMapping, upstreamName); ok {
+			gatewayName = mappedName
+		}
+		if p.ModelName != gatewayName || p.UpstreamModelName != upstreamName {
+			if err := model.UpdateModelPricingNames(p.Id, gatewayName, upstreamName); err != nil {
+				return fmt.Errorf("update model names for provider %d model %s: %w", providerId, upstreamName, err)
+			}
+			p.ModelName = gatewayName
+			p.UpstreamModelName = upstreamName
+		}
 		var groups []string
 		if err := json.Unmarshal([]byte(p.EnableGroups), &groups); err != nil {
 			continue
 		}
 		for _, g := range groups {
 			groupName := normalizeTokenGroupName(g)
-			groupModels[groupName] = append(groupModels[groupName], p.ModelName)
+			groupModels[groupName] = append(groupModels[groupName], providerModelName{gateway: gatewayName, upstream: upstreamName})
 		}
 	}
 
@@ -704,25 +751,26 @@ func RebuildProviderRoutes(providerId int) error {
 		}
 
 		for _, modelName := range models {
-			if allowedModels != nil && !allowedModels[modelName] {
+			if allowedModels != nil && !allowedModels[modelName.gateway] && !allowedModels[modelName.upstream] {
 				continue
 			}
-			if IsModelBlockedWithAliases(blocklist, modelName, aliasSources) {
-				blockedModels[modelName] = true
+			if IsModelBlockedWithAliases(blocklist, modelName.gateway, aliasSources) {
+				blockedModels[modelName.gateway] = true
 				continue
 			}
-			key := fmt.Sprintf("%s|%d", modelName, token.Id)
+			key := fmt.Sprintf("%s|%d", modelName.gateway, token.Id)
 			if routeSet[key] {
 				continue
 			}
 			routeSet[key] = true
 			routes = append(routes, model.ModelRoute{
-				ModelName:       modelName,
-				ProviderTokenId: token.Id,
-				ProviderId:      providerId,
-				Enabled:         true,
-				Priority:        token.Priority,
-				Weight:          token.Weight,
+				ModelName:         modelName.gateway,
+				UpstreamModelName: modelName.upstream,
+				ProviderTokenId:   token.Id,
+				ProviderId:        providerId,
+				Enabled:           true,
+				Priority:          token.Priority,
+				Weight:            token.Weight,
 			})
 		}
 	}
