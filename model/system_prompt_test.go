@@ -117,7 +117,7 @@ func TestUpdateAndGetSystemPromptNormalizeValues(t *testing.T) {
 	}
 }
 
-func TestUpdateSystemPromptRejectsBoundModelChange(t *testing.T) {
+func TestUpdateSystemPromptAllowsBoundModelMetadataChange(t *testing.T) {
 	setupSystemPromptTestDB(t)
 	prompt := &SystemPrompt{Name: "main", ModelName: "gpt-4", Content: "old"}
 	if err := CreateSystemPrompt(prompt); err != nil {
@@ -129,15 +129,15 @@ func TestUpdateSystemPromptRejectsBoundModelChange(t *testing.T) {
 
 	prompt.ModelName = "gpt-4o"
 	prompt.Content = "new"
-	if err := UpdateSystemPrompt(prompt); !errors.Is(err, ErrSystemPromptModelMismatch) {
-		t.Fatalf("expected ErrSystemPromptModelMismatch, got %v", err)
+	if err := UpdateSystemPrompt(prompt); err != nil {
+		t.Fatalf("expected model metadata update to succeed, got %v", err)
 	}
 	stored, err := GetSystemPromptByID(prompt.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.ModelName != "gpt-4" || stored.Content != "old" {
-		t.Fatalf("rejected update changed prompt: %+v", stored)
+	if stored.ModelName != "gpt-4o" || stored.Content != "new" {
+		t.Fatalf("model metadata update was not persisted: %+v", stored)
 	}
 }
 

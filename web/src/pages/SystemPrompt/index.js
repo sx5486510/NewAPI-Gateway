@@ -64,8 +64,8 @@ const SystemPrompt = () => {
       model_name: String(form.model_name || '').trim(),
       content: String(form.content || ''),
     };
-    if (!payload.name || !payload.model_name || !payload.content.trim()) {
-      showError('名称、模型和提示词内容不能为空');
+    if (!payload.name || !payload.content.trim()) {
+      showError('名称和提示词内容不能为空');
       return;
     }
     setSaving(true);
@@ -126,7 +126,7 @@ const SystemPrompt = () => {
               : prompts.length === 0 ? <Tr><Td colSpan={6} style={{ textAlign: 'center', padding: '2rem' }}>暂无系统提示词</Td></Tr>
                 : prompts.map((prompt) => <Tr key={prompt.id}>
                   <Td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{prompt.name}</Td>
-                  <Td><code>{prompt.model_name}</code></Td>
+                  <Td><code>{prompt.model_name || '通用'}</code></Td>
                   <Td><div title={prompt.content} style={{ maxWidth: '28rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{prompt.content}</div></Td>
                   <Td>{Number(prompt.route_count || 0)}</Td>
                   <Td style={{ whiteSpace: 'nowrap' }}>{formatTime(prompt.updated_at)}</Td>
@@ -141,7 +141,7 @@ const SystemPrompt = () => {
       <Modal isOpen={Boolean(form)} onClose={closeEditor} title={editing ? '编辑系统提示词' : '新建系统提示词'} actions={<><Button variant='secondary' onClick={closeEditor} disabled={saving}>取消</Button><Button onClick={savePrompt} loading={saving}>{editing ? '保存' : '创建'}</Button></>}>
         {form && <>
           <Input label='名称' name='name' value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <Input label='模型' name='model_name' value={form.model_name} onChange={(e) => setForm({ ...form, model_name: e.target.value })} />
+          <Input label='模型（可选）' name='model_name' placeholder='留空表示适用于所有模型' value={form.model_name} onChange={(e) => setForm({ ...form, model_name: e.target.value })} />
           <label htmlFor='system-prompt-content' style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)' }}>提示词内容</label>
           <textarea id='system-prompt-content' name='content' value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} rows={9} style={{ width: '100%', resize: 'vertical', padding: '0.75rem', fontSize: '0.875rem', lineHeight: 1.5, border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', background: 'var(--bg-primary)', color: 'var(--text-primary)' }} />
         </>}

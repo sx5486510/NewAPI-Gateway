@@ -99,9 +99,9 @@ func respondSystemPromptError(c *gin.Context, err error) {
 	message := "system prompt operation failed"
 	switch {
 	case errors.Is(err, model.ErrInvalidSystemPrompt):
-		message = "system prompt name, model name, and content are required"
+		message = "system prompt name and content are required"
 	case errors.Is(err, model.ErrDuplicateSystemPrompt):
-		message = "system prompt name already exists for this model"
+		message = "system prompt name already exists"
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		message = "system prompt not found"
 	case errors.Is(err, model.ErrSystemPromptInUse):

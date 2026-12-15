@@ -93,12 +93,27 @@ describe('SystemPrompt', () => {
 
     const modal = document.querySelector('.modal-content');
     await change(modal.querySelector('input[name="name"]'), '   ');
-    await change(modal.querySelector('input[name="model_name"]'), 'gpt-4o');
     await change(modal.querySelector('textarea[name="content"]'), '内容');
     await click(button('创建', modal));
 
     expect(API.post).not.toHaveBeenCalled();
-    expect(showError).toHaveBeenCalledWith('名称、模型和提示词内容不能为空');
+    expect(showError).toHaveBeenCalledWith('名称和提示词内容不能为空');
+  });
+
+  it('creates a model-agnostic prompt when model is blank', async () => {
+    await act(async () => root.render(<SystemPrompt />));
+    await click(button('新建提示词', container));
+
+    const modal = document.querySelector('.modal-content');
+    await change(modal.querySelector('input[name="name"]'), '通用提示词');
+    await change(modal.querySelector('textarea[name="content"]'), '适用于任意模型');
+    await click(button('创建', modal));
+
+    expect(API.post).toHaveBeenCalledWith('/api/system-prompt/', {
+      name: '通用提示词',
+      model_name: '',
+      content: '适用于任意模型',
+    });
   });
 
   it('creates a prompt with trimmed values and refreshes the list', async () => {

@@ -43,9 +43,6 @@ func prepareRouteRequestBody(method, path string, original []byte, route model.M
 	if err != nil {
 		return nil, &RouteSystemPromptUnavailableError{RouteID: route.Id, Cause: err}
 	}
-	if prompt.ModelName != route.ModelName {
-		return nil, &RouteSystemPromptUnavailableError{RouteID: route.Id, Cause: model.ErrSystemPromptModelMismatch}
-	}
 	return injectRouteSystemPrompt(method, path, body, prompt.Content)
 }
 

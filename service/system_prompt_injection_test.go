@@ -142,22 +142,21 @@ func TestRouteSystemPromptOtherEndpointDoesNotResolveBinding(t *testing.T) {
 	}
 }
 
-func TestRouteSystemPromptConfiguredPresetMustExistAndMatch(t *testing.T) {
+func TestRouteSystemPromptConfiguredPresetMustExist(t *testing.T) {
 	setupRouteSystemPromptDB(t)
 	wrong := model.SystemPrompt{Name: "wrong", ModelName: "other", Content: "preset"}
 	if err := model.DB.Create(&wrong).Error; err != nil {
 		t.Fatal(err)
 	}
 	missingID := wrong.Id + 100
-	for _, route := range []model.ModelRoute{
-		{Id: 1, ModelName: "gpt-4", SystemPromptId: &missingID},
-		{Id: 2, ModelName: "gpt-4", SystemPromptId: &wrong.Id},
-	} {
-		_, err := prepareRouteRequestBody(http.MethodPost, "/v1/chat/completions", []byte(`{"messages":[]}`), route)
-		var unavailable *RouteSystemPromptUnavailableError
-		if !errors.As(err, &unavailable) {
-			t.Fatalf("route %d error = %T %v, want unavailable", route.Id, err, err)
-		}
+	_, err := prepareRouteRequestBody(http.MethodPost, "/v1/chat/completions", []byte(`{"messages":[]}`), model.ModelRoute{Id: 1, ModelName: "gpt-4", SystemPromptId: &missingID})
+	var unavailable *RouteSystemPromptUnavailableError
+	if !errors.As(err, &unavailable) {
+		t.Fatalf("missing prompt error = %T %v, want unavailable", err, err)
+	}
+	body, err := prepareRouteRequestBody(http.MethodPost, "/v1/chat/completions", []byte(`{"messages":[]}`), model.ModelRoute{Id: 2, ModelName: "gpt-4", SystemPromptId: &wrong.Id})
+	if err != nil || !strings.Contains(string(body), "preset") {
+		t.Fatalf("cross-model prompt should inject successfully, body=%s err=%v", body, err)
 	}
 }
 

@@ -81,7 +81,7 @@ func TestRouteSystemPromptPatchDistinguishesOmittedNullAndNumeric(t *testing.T) 
 	}
 }
 
-func TestRouteSystemPromptBindingRequiresMatchingExistingPreset(t *testing.T) {
+func TestRouteSystemPromptBindingAcceptsAnyExistingPreset(t *testing.T) {
 	setupModelRouteTestDB(t)
 	route := ModelRoute{ModelName: "gpt-4", ProviderId: 1, ProviderTokenId: 1, Enabled: true}
 	if err := DB.Create(&route).Error; err != nil {
@@ -106,8 +106,8 @@ func TestRouteSystemPromptBindingRequiresMatchingExistingPreset(t *testing.T) {
 	if stored.SystemPromptId == nil || *stored.SystemPromptId != matching.Id {
 		t.Fatalf("matching binding was not stored: %+v", stored)
 	}
-	if err := UpdateModelRouteFields(route.Id, map[string]interface{}{"system_prompt_id": other.Id}); err == nil {
-		t.Fatal("expected cross-model preset to be rejected")
+	if err := UpdateModelRouteFields(route.Id, map[string]interface{}{"system_prompt_id": other.Id}); err != nil {
+		t.Fatalf("expected cross-model preset to be accepted: %v", err)
 	}
 	if err := UpdateModelRouteFields(route.Id, map[string]interface{}{"system_prompt_id": 99999}); err == nil || err.Error() != "system prompt not found" {
 		t.Fatalf("expected stable missing preset error, got %v", err)
@@ -279,7 +279,7 @@ func TestRouteSystemPromptPatchClearAndOmission(t *testing.T) {
 	}
 }
 
-func TestBatchRouteSystemPromptInvalidBindingRollsBackAllChanges(t *testing.T) {
+func TestBatchRouteSystemPromptMissingBindingRollsBackAllChanges(t *testing.T) {
 	setupModelRouteTestDB(t)
 	prompt := SystemPrompt{Name: "wrong", ModelName: "gpt-other", Content: "content"}
 	if err := DB.Create(&prompt).Error; err != nil {
@@ -296,7 +296,7 @@ func TestBatchRouteSystemPromptInvalidBindingRollsBackAllChanges(t *testing.T) {
 	disabled := false
 	err := BatchUpdateModelRoutes([]ModelRoutePatch{
 		{Id: route1.Id, Enabled: &disabled},
-		{Id: route2.Id, SystemPromptId: NullableSystemPromptID{Set: true, Value: &prompt.Id}},
+		{Id: route2.Id, SystemPromptId: NullableSystemPromptID{Set: true, Value: func() *int { id := prompt.Id + 99999; return &id }()}},
 	})
 	if err == nil {
 		t.Fatal("expected invalid binding")

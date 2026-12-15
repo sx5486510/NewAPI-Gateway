@@ -396,7 +396,7 @@ describe('ModelRoutesTable', () => {
     expect(getDetailRouteProviderNames()[0]).toContain('OpenAI');
   });
 
-  it('lists only exact-model prompts and reflects the current binding', async () => {
+  it('lists prompts for every model and reflects the current binding', async () => {
     setApiLists([
       { ...route, system_prompt_id: 7 },
       { ...route, id: 2, model_name: 'claude-3', display_model_name: 'claude-3', provider_id: 11 },
@@ -413,14 +413,14 @@ describe('ModelRoutesTable', () => {
       .find((button) => button.textContent.includes('gpt-4o'));
     await act(async () => gptModel.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     let selector = document.querySelector('.routes-system-prompt-select');
-    expect([...selector.options].map((option) => option.textContent)).toEqual(['无系统提示词', 'GPT preset']);
+    expect([...selector.options].map((option) => option.textContent)).toEqual(['无系统提示词', 'Claude preset', 'GPT preset', 'Near match']);
     expect(selector.value).toBe('7');
 
     const claudeModel = [...document.querySelectorAll('.routes-model-item')]
       .find((button) => button.textContent.includes('claude-3'));
     await act(async () => claudeModel.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     selector = document.querySelector('.routes-system-prompt-select');
-    expect([...selector.options].map((option) => option.textContent)).toEqual(['无系统提示词', 'Claude preset']);
+    expect([...selector.options].map((option) => option.textContent)).toEqual(['无系统提示词', 'Claude preset', 'GPT preset', 'Near match']);
     expect(selector.value).toBe('');
   });
 
@@ -462,7 +462,7 @@ describe('ModelRoutesTable', () => {
     });
   });
 
-  it('shows an unavailable binding without exposing a cross-model prompt', async () => {
+  it('exposes cross-model prompts for existing route bindings', async () => {
     setApiLists([{ ...route, system_prompt_id: 8 }], [
       { id: 8, name: 'Claude only', model_name: 'claude-3' },
     ]);
@@ -470,10 +470,7 @@ describe('ModelRoutesTable', () => {
     await act(async () => root.render(<ModelRoutesTable />));
 
     const selector = document.querySelector('.routes-system-prompt-select');
-    expect([...selector.options].map((option) => option.textContent)).toEqual([
-      '无系统提示词',
-      '当前绑定不可用 (#8)',
-    ]);
+    expect([...selector.options].map((option) => option.textContent)).toEqual(['无系统提示词', 'Claude only']);
     expect(selector.value).toBe('8');
   });
 

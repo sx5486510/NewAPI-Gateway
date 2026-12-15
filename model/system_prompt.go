@@ -11,15 +11,20 @@ import (
 )
 
 var (
-	ErrInvalidSystemPrompt       = errors.New("invalid system prompt")
-	ErrDuplicateSystemPrompt     = errors.New("duplicate system prompt")
-	ErrSystemPromptInUse         = errors.New("system prompt is in use")
+	ErrInvalidSystemPrompt   = errors.New("invalid system prompt")
+	ErrDuplicateSystemPrompt = errors.New("duplicate system prompt")
+	ErrSystemPromptInUse     = errors.New("system prompt is in use")
+	// ErrSystemPromptModelMismatch is kept for compatibility with callers that
+	// still reference the old model-scoped behavior. System prompts are now
+	// reusable across models, so this error is no longer returned.
 	ErrSystemPromptModelMismatch = errors.New("system prompt model does not match bound route model")
 )
 
 type SystemPrompt struct {
-	Id         int    `json:"id"`
-	Name       string `json:"name" gorm:"type:varchar(255);not null;uniqueIndex:idx_system_prompts_model_name_name"`
+	Id   int    `json:"id"`
+	Name string `json:"name" gorm:"type:varchar(255);not null;uniqueIndex:idx_system_prompts_model_name_name"`
+	// ModelName is optional metadata. It no longer limits which route can use
+	// the prompt; an empty value means the prompt is model-agnostic.
 	ModelName  string `json:"model_name" gorm:"type:varchar(255);not null;index;uniqueIndex:idx_system_prompts_model_name_name"`
 	Content    string `json:"content" gorm:"type:text;not null"`
 	CreatedAt  int64  `json:"created_at"`
@@ -30,8 +35,8 @@ type SystemPrompt struct {
 func normalizeSystemPrompt(prompt *SystemPrompt) error {
 	prompt.Name = strings.TrimSpace(prompt.Name)
 	prompt.ModelName = strings.TrimSpace(prompt.ModelName)
-	if prompt.Name == "" || prompt.ModelName == "" || strings.TrimSpace(prompt.Content) == "" {
-		return fmt.Errorf("%w: name, model name, and content are required", ErrInvalidSystemPrompt)
+	if prompt.Name == "" || strings.TrimSpace(prompt.Content) == "" {
+		return fmt.Errorf("%w: name and content are required", ErrInvalidSystemPrompt)
 	}
 	return nil
 }
@@ -71,8 +76,7 @@ func UpdateSystemPrompt(prompt *SystemPrompt) error {
 	}
 	prompt.UpdatedAt = time.Now().Unix()
 	return DB.Transaction(func(tx *gorm.DB) error {
-		existing, err := lockSystemPromptByID(tx, prompt.Id)
-		if err != nil {
+		if _, err := lockSystemPromptByID(tx, prompt.Id); err != nil {
 			return err
 		}
 		duplicate, err := systemPromptNameExistsWithDB(tx, prompt.ModelName, prompt.Name, prompt.Id)
@@ -81,17 +85,6 @@ func UpdateSystemPrompt(prompt *SystemPrompt) error {
 		}
 		if duplicate {
 			return ErrDuplicateSystemPrompt
-		}
-		if existing.ModelName != prompt.ModelName {
-			var bound int64
-			if err := tx.Model(&ModelRoute{}).
-				Where("system_prompt_id = ?", prompt.Id).
-				Count(&bound).Error; err != nil {
-				return err
-			}
-			if bound > 0 {
-				return ErrSystemPromptModelMismatch
-			}
 		}
 		result := tx.Model(&SystemPrompt{}).Where("id = ?", prompt.Id).Updates(map[string]interface{}{
 			"name": prompt.Name, "model_name": prompt.ModelName, "content": prompt.Content, "updated_at": prompt.UpdatedAt,

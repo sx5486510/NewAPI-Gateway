@@ -128,7 +128,7 @@ func TestSystemPromptDuplicateNameReturnsUsefulError(t *testing.T) {
 		t.Fatal("initial create failed")
 	}
 	response := performSystemPromptRequest(t, router, http.MethodPost, "/api/system-prompt/", `{"name":"main","model_name":"gpt-4","content":"two"}`)
-	if response.Success || response.Message != "system prompt name already exists for this model" {
+	if response.Success || response.Message != "system prompt name already exists" {
 		t.Fatalf("expected duplicate-name error, got %+v", response)
 	}
 	if bytes.Contains([]byte(response.Message), []byte("UNIQUE constraint")) || bytes.Contains([]byte(response.Message), []byte("idx_system_prompts")) {

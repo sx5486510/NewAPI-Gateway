@@ -565,16 +565,9 @@ const ModelRoutesTable = () => {
         };
     }, []);
 
-    const systemPromptsByModel = useMemo(() => {
-        const grouped = new Map();
-        systemPrompts.forEach((prompt) => {
-            const modelName = String(prompt.model_name || '');
-            if (!grouped.has(modelName)) grouped.set(modelName, []);
-            grouped.get(modelName).push(prompt);
-        });
-        grouped.forEach((prompts) => prompts.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN')));
-        return grouped;
-    }, [systemPrompts]);
+    const systemPromptOptions = useMemo(() => (
+        [...systemPrompts].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN'))
+    ), [systemPrompts]);
 
     const filteredRoutes = useMemo(() => {
         const keyword = searchKeyword.trim().toLowerCase();
@@ -1212,7 +1205,7 @@ const ModelRoutesTable = () => {
                                                     const normalizeReasoningContent = !!route.normalize_reasoning_content;
                                                     const routePriceLines = buildRoutePriceLines(route);
                                                     const tokenQuota = formatTokenQuota(route);
-                                                    const promptOptions = systemPromptsByModel.get(String(route.model_name || '')) || [];
+                                                    const promptOptions = systemPromptOptions;
                                                     const currentPromptId = normalizeSystemPromptId(route.system_prompt_id);
                                                     const selectedPrompt = promptOptions.find((prompt) => Number(prompt.id) === currentPromptId);
                                                     const promptBindingUnavailable = currentPromptId !== null && !selectedPrompt;

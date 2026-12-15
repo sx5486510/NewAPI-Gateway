@@ -92,7 +92,7 @@ func TestRouteSystemPromptNumericSelectionAndNullClear(t *testing.T) {
 	}
 }
 
-func TestRouteSystemPromptRejectsCrossModelSelection(t *testing.T) {
+func TestRouteSystemPromptAllowsCrossModelSelection(t *testing.T) {
 	setupRouteControllerTestDB(t)
 	prompt := model.SystemPrompt{Name: "preset", ModelName: "gpt-other", Content: "content"}
 	if err := model.DB.Create(&prompt).Error; err != nil {
@@ -115,8 +115,8 @@ func TestRouteSystemPromptRejectsCrossModelSelection(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Success || payload.Message != "system prompt model does not match route model" {
-		t.Fatalf("expected stable mismatch error, got %#v", payload)
+	if !payload.Success {
+		t.Fatalf("expected cross-model prompt binding to succeed, got %#v", payload)
 	}
 }
 
