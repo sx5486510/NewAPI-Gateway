@@ -25,7 +25,7 @@ func setupRouteControllerTestDB(t *testing.T) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	model.DB = db
-	if err := model.DB.AutoMigrate(&model.Provider{}, &model.ProviderToken{}, &model.ModelRoute{}, &model.ModelPricing{}, &model.UsageLog{}, &model.Option{}, &model.SystemPrompt{}); err != nil {
+	if err := model.DB.AutoMigrate(&model.Provider{}, &model.ProviderToken{}, &model.ModelRoute{}, &model.ModelRouteSystemPromptSnapshot{}, &model.ModelPricing{}, &model.UsageLog{}, &model.Option{}, &model.SystemPrompt{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 

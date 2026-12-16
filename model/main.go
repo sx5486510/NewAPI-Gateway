@@ -393,6 +393,10 @@ func InitDB() (err error) {
 		if err != nil {
 			return err
 		}
+		err = db.AutoMigrate(&ModelRouteSystemPromptSnapshot{})
+		if err != nil {
+			return err
+		}
 		err = db.AutoMigrate(&SystemPrompt{})
 		if err != nil {
 			return err

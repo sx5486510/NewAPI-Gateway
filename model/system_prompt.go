@@ -153,6 +153,11 @@ func DeleteSystemPrompt(id int, unbind bool) (int64, error) {
 		if err := tx.Model(&ModelRoute{}).Where("system_prompt_id = ?", id).Count(&count).Error; err != nil {
 			return err
 		}
+		var snapshotCount int64
+		if err := tx.Model(&ModelRouteSystemPromptSnapshot{}).Where("system_prompt_id = ?", id).Count(&snapshotCount).Error; err != nil {
+			return err
+		}
+		count += snapshotCount
 		if count > 0 && !unbind {
 			resultCount = count
 			return ErrSystemPromptInUse
@@ -163,6 +168,9 @@ func DeleteSystemPrompt(id int, unbind bool) (int64, error) {
 				return result.Error
 			}
 			resultCount = result.RowsAffected
+			if err := tx.Where("system_prompt_id = ?", id).Delete(&ModelRouteSystemPromptSnapshot{}).Error; err != nil {
+				return err
+			}
 		}
 		result := tx.Delete(&SystemPrompt{}, id)
 		if result.Error != nil {

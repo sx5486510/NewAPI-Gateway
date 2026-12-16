@@ -15,7 +15,7 @@ func setupSystemPromptTestDB(t *testing.T) {
 		t.Fatalf("open database: %v", err)
 	}
 	DB = db
-	if err := DB.AutoMigrate(&SystemPrompt{}, &ModelRoute{}); err != nil {
+	if err := DB.AutoMigrate(&SystemPrompt{}, &ModelRoute{}, &ModelRouteSystemPromptSnapshot{}); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}
 }
@@ -234,5 +234,58 @@ func TestRebuildRoutesForProviderPreservesSystemPromptBinding(t *testing.T) {
 	}
 	if len(routes) != 2 || routes[0].SystemPromptId == nil || *routes[0].SystemPromptId != id || routes[1].SystemPromptId != nil {
 		t.Fatalf("unexpected rebuilt routes: %+v", routes)
+	}
+}
+
+func TestRebuildRoutesForProviderRestoresSystemPromptAfterStaleRouteReturns(t *testing.T) {
+	setupSystemPromptTestDB(t)
+	prompt := &SystemPrompt{Name: "main", ModelName: "gpt-4", Content: "content"}
+	if err := CreateSystemPrompt(prompt); err != nil {
+		t.Fatal(err)
+	}
+	route := ModelRoute{
+		ModelName: "gpt-4", ProviderId: 1, ProviderTokenId: 11, Enabled: true,
+		SystemPromptId: &prompt.Id,
+	}
+	if err := DB.Create(&route).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RebuildRoutesForProvider(1, nil); err != nil {
+		t.Fatalf("remove stale route: %v", err)
+	}
+	var routeCount int64
+	if err := DB.Model(&ModelRoute{}).Where("provider_id = ?", 1).Count(&routeCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if routeCount != 0 {
+		t.Fatalf("stale route count = %d, want 0", routeCount)
+	}
+
+	if err := RebuildRoutesForProvider(1, []ModelRoute{
+		{ModelName: "gpt-4", ProviderId: 1, ProviderTokenId: 11, Enabled: true},
+		{ModelName: "gpt-4", ProviderId: 1, ProviderTokenId: 12, Enabled: true},
+	}); err != nil {
+		t.Fatalf("restore route: %v", err)
+	}
+	var routes []ModelRoute
+	if err := DB.Where("provider_id = ?", 1).Order("provider_token_id").Find(&routes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(routes) != 2 {
+		t.Fatalf("restored route count = %d, want 2", len(routes))
+	}
+	if routes[0].ProviderTokenId != 11 || routes[0].SystemPromptId == nil || *routes[0].SystemPromptId != prompt.Id {
+		t.Fatalf("original route prompt binding not restored: %+v", routes[0])
+	}
+	if routes[1].ProviderTokenId != 12 || routes[1].SystemPromptId != nil {
+		t.Fatalf("prompt binding leaked to another token route: %+v", routes[1])
+	}
+	var snapshotCount int64
+	if err := DB.Model(&ModelRouteSystemPromptSnapshot{}).Count(&snapshotCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if snapshotCount != 0 {
+		t.Fatalf("snapshot count after restore = %d, want 0", snapshotCount)
 	}
 }

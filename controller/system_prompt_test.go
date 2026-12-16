@@ -29,7 +29,7 @@ func setupSystemPromptControllerTest(t *testing.T) *gin.Engine {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	model.DB = db
-	if err := model.DB.AutoMigrate(&model.SystemPrompt{}, &model.ModelRoute{}); err != nil {
+	if err := model.DB.AutoMigrate(&model.SystemPrompt{}, &model.ModelRoute{}, &model.ModelRouteSystemPromptSnapshot{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 	router := gin.New()

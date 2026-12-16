@@ -259,7 +259,7 @@ func setupRebuildBlocklistTestDB(t *testing.T) {
 		t.Fatalf("open in-memory sqlite: %v", err)
 	}
 	model.DB = db
-	if err := model.DB.AutoMigrate(&model.Provider{}, &model.ProviderToken{}, &model.ModelPricing{}, &model.ModelRoute{}); err != nil {
+	if err := model.DB.AutoMigrate(&model.Provider{}, &model.ProviderToken{}, &model.ModelPricing{}, &model.ModelRoute{}, &model.ModelRouteSystemPromptSnapshot{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 

@@ -18,7 +18,7 @@ func setupCPAProviderTestDB(t *testing.T) {
 		t.Fatalf("open in-memory sqlite: %v", err)
 	}
 	model.DB = db
-	if err := db.AutoMigrate(&model.Provider{}, &model.ProviderToken{}, &model.ModelRoute{}, &model.ModelPricing{}); err != nil {
+	if err := db.AutoMigrate(&model.Provider{}, &model.ProviderToken{}, &model.ModelRoute{}, &model.ModelRouteSystemPromptSnapshot{}, &model.ModelPricing{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 }

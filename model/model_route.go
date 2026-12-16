@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -91,6 +92,16 @@ type ModelRoute struct {
 	// HealthResetAt 是健康度统计基线（Unix 秒）。大于 0 时，早于该时间戳的
 	// usage_logs 不再计入该路由的成功/失败次数与健康值。
 	HealthResetAt int64 `json:"health_reset_at" gorm:"default:0"`
+}
+
+// ModelRouteSystemPromptSnapshot keeps a route's prompt binding while the
+// upstream temporarily omits that model during synchronization.
+type ModelRouteSystemPromptSnapshot struct {
+	Id              int    `json:"id"`
+	ProviderId      int    `json:"provider_id" gorm:"uniqueIndex:idx_route_prompt_snapshot_route"`
+	ModelName       string `json:"model_name" gorm:"type:varchar(255);uniqueIndex:idx_route_prompt_snapshot_route"`
+	ProviderTokenId int    `json:"provider_token_id" gorm:"uniqueIndex:idx_route_prompt_snapshot_route"`
+	SystemPromptId  int    `json:"system_prompt_id"`
 }
 
 // IsClientAllowed checks if a route allows the specified client type.
@@ -1742,6 +1753,16 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 	if tx.Error != nil {
 		return tx.Error
 	}
+	var promptSnapshots []ModelRouteSystemPromptSnapshot
+	if err := tx.Where("provider_id = ?", providerId).Find(&promptSnapshots).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+	snapshotByRoute := make(map[string]ModelRouteSystemPromptSnapshot, len(promptSnapshots))
+	for _, snapshot := range promptSnapshots {
+		snapshotByRoute[routeModelTokenKey(snapshot.ModelName, snapshot.ProviderTokenId)] = snapshot
+	}
+	restoredSnapshotIDs := make([]int, 0)
 
 	type routeInsert struct {
 		ModelName                 string `gorm:"column:model_name"`
@@ -1754,6 +1775,7 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 		AllowCodex                bool   `gorm:"column:allow_codex"`
 		AllowCC                   bool   `gorm:"column:allow_cc"`
 		BlockClients              bool   `gorm:"column:block_clients"`
+		SystemPromptId            *int   `gorm:"column:system_prompt_id"`
 		NormalizeReasoningContent bool   `gorm:"column:normalize_reasoning_content"`
 	}
 
@@ -1825,6 +1847,11 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 			}
 			continue
 		}
+		if snapshot, ok := snapshotByRoute[key]; ok {
+			promptId := snapshot.SystemPromptId
+			route.SystemPromptId = &promptId
+			restoredSnapshotIDs = append(restoredSnapshotIDs, snapshot.Id)
+		}
 		newRoutes = append(newRoutes, route)
 	}
 
@@ -1853,6 +1880,7 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 				AllowCodex:                route.AllowCodex,
 				AllowCC:                   route.AllowCC,
 				BlockClients:              route.BlockClients,
+				SystemPromptId:            route.SystemPromptId,
 				NormalizeReasoningContent: route.NormalizeReasoningContent,
 			})
 		}
@@ -1864,8 +1892,29 @@ func RebuildRoutesForProvider(providerId int, routes []ModelRoute) error {
 
 	staleIDs := make([]int, 0)
 	for key, route := range existingMap {
+		if _, ok := generatedKeys[key]; ok || route.SystemPromptId == nil {
+			continue
+		}
+		snapshot := ModelRouteSystemPromptSnapshot{
+			ProviderId:      route.ProviderId,
+			ModelName:       route.ModelName,
+			ProviderTokenId: route.ProviderTokenId,
+			SystemPromptId:  *route.SystemPromptId,
+		}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&snapshot).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	for key, route := range existingMap {
 		if _, ok := generatedKeys[key]; !ok {
 			staleIDs = append(staleIDs, route.Id)
+		}
+	}
+	for _, batch := range chunkInts(restoredSnapshotIDs, sqliteSingleInChunkSize) {
+		if err := tx.Where("id IN ?", batch).Delete(&ModelRouteSystemPromptSnapshot{}).Error; err != nil {
+			tx.Rollback()
+			return err
 		}
 	}
 	deleteIDs := append(duplicateIDs, staleIDs...)

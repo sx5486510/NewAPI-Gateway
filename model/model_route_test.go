@@ -19,7 +19,7 @@ func setupModelRouteTestDB(t *testing.T) {
 	}
 
 	DB = db
-	if err := DB.AutoMigrate(&Provider{}, &ProviderToken{}, &ModelRoute{}, &ModelPricing{}, &UsageLog{}, &Option{}, &SystemPrompt{}); err != nil {
+	if err := DB.AutoMigrate(&Provider{}, &ProviderToken{}, &ModelRoute{}, &ModelRouteSystemPromptSnapshot{}, &ModelPricing{}, &UsageLog{}, &Option{}, &SystemPrompt{}); err != nil {
 		t.Fatalf("auto migrate: %v", err)
 	}
 
